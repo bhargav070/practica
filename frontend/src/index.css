@@ -1,0 +1,287 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+  Practica Design System — dark-first, dense, data-driven.
+  All colors HSL. Accent = electric lime. Inter (UI) + JetBrains Mono (numbers).
+*/
+
+@layer base {
+  :root {
+    /* Light mode — deeper text & richer greens for stronger contrast */
+    --background: 90 18% 94%;
+    --foreground: 155 22% 10%;
+
+    --card: 80 25% 97%;
+    --card-foreground: 155 22% 10%;
+
+    --popover: 80 25% 98%;
+    --popover-foreground: 155 22% 10%;
+
+    --primary: 145 58% 24%;
+    --primary-foreground: 90 30% 98%;
+
+    --secondary: 100 16% 88%;
+    --secondary-foreground: 155 20% 12%;
+
+    --muted: 95 12% 90%;
+    --muted-foreground: 150 12% 28%;
+
+    --accent: 145 52% 28%;
+    --accent-foreground: 90 30% 98%;
+
+    --destructive: 0 68% 40%;
+    --destructive-foreground: 0 0% 100%;
+
+    --warning: 32 82% 38%;
+    --success: 152 50% 28%;
+    --info: 205 68% 36%;
+
+    --border: 100 12% 78%;
+    --input: 100 12% 80%;
+    --ring: 145 58% 24%;
+
+    --surface-1: 95 20% 92%;
+    --surface-2: 100 18% 89%;
+    --surface-3: 100 14% 86%;
+
+    --sidebar-background: 95 18% 93%;
+    --sidebar-foreground: 155 22% 10%;
+    --sidebar-primary: 145 58% 24%;
+    --sidebar-primary-foreground: 90 30% 98%;
+    --sidebar-accent: 100 16% 88%;
+    --sidebar-accent-foreground: 155 20% 12%;
+    --sidebar-border: 100 12% 78%;
+    --sidebar-ring: 145 58% 24%;
+
+    --radius: 0.5rem;
+  }
+
+  .dark {
+    /* Dark mode — near-black; deeper lime for readable buttons/text */
+    --background: 220 16% 6%;
+    --foreground: 220 14% 92%;
+
+    --card: 220 16% 8%;
+    --card-foreground: 220 14% 92%;
+
+    --popover: 220 16% 8%;
+    --popover-foreground: 220 14% 92%;
+
+    /* Deeper electric lime — stronger contrast on dark surfaces */
+    --primary: 84 78% 42%;
+    --primary-foreground: 220 20% 6%;
+
+    --secondary: 220 14% 12%;
+    --secondary-foreground: 220 14% 92%;
+
+    --muted: 220 14% 11%;
+    --muted-foreground: 220 10% 68%;
+
+    --accent: 84 78% 42%;
+    --accent-foreground: 220 20% 6%;
+
+    --destructive: 0 72% 52%;
+    --destructive-foreground: 0 0% 100%;
+
+    --warning: 38 90% 50%;
+    --success: 142 68% 44%;
+    --info: 217 88% 60%;
+
+    --border: 220 14% 14%;
+    --input: 220 14% 14%;
+    --ring: 84 78% 42%;
+
+    --surface-1: 220 16% 8%;
+    --surface-2: 220 16% 10%;
+    --surface-3: 220 14% 12%;
+
+    --sidebar-background: 220 16% 7%;
+    --sidebar-foreground: 220 14% 92%;
+    --sidebar-primary: 84 78% 42%;
+    --sidebar-primary-foreground: 220 20% 6%;
+    --sidebar-accent: 220 14% 12%;
+    --sidebar-accent-foreground: 220 14% 92%;
+    --sidebar-border: 220 14% 14%;
+    --sidebar-ring: 84 78% 42%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html, body, #root {
+    @apply h-full;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: 'Inter', 'Noto Sans Devanagari', 'Nirmala UI', 'Mangal', system-ui, -apple-system, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11', 'ss01';
+  }
+
+  /* Soft atmospheric wash in light mode */
+  :root:not(.dark) body {
+    background-image:
+      radial-gradient(ellipse 80% 50% at 10% -10%, hsl(142 40% 70% / 0.18), transparent 55%),
+      radial-gradient(ellipse 60% 40% at 100% 0%, hsl(195 45% 75% / 0.14), transparent 50%),
+      linear-gradient(180deg, hsl(var(--background)), hsl(95 14% 92%));
+    background-attachment: fixed;
+  }
+
+  /* Numeric / data cells */
+  .font-mono, code, kbd, pre, .tabular {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Selection */
+  ::selection {
+    background: hsl(var(--primary) / 0.25);
+    color: hsl(var(--foreground));
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 6px;
+    border: 2px solid hsl(var(--background));
+  }
+  ::-webkit-scrollbar-thumb:hover { background: hsl(var(--muted-foreground) / 0.4); }
+}
+
+@layer components {
+  /* Subtle dotted background for hero */
+  .bg-grid {
+    background-image: radial-gradient(hsl(var(--border)) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+
+  /* Accent glow */
+  .glow-primary {
+    box-shadow: 0 0 0 1px hsl(var(--primary) / 0.4),
+                0 8px 32px -8px hsl(var(--primary) / 0.35);
+  }
+
+  /* Light-mode cards: soft multi-tone wash + gentle depth */
+  :root:not(.dark) .bg-card {
+    background-color: hsl(var(--card));
+    background-image:
+      linear-gradient(145deg, hsl(142 35% 96% / 0.9), hsl(80 25% 98% / 0.95) 42%, hsl(195 30% 97% / 0.55));
+    box-shadow: 0 1px 2px hsl(150 20% 20% / 0.04), 0 8px 24px -16px hsl(142 30% 30% / 0.12);
+  }
+
+  :root:not(.dark) .rounded-xl.border,
+  :root:not(.dark) .rounded-lg.border {
+    border-color: hsl(var(--border) / 0.9);
+  }
+
+  /* Data table row hover */
+  .row-hover {
+    @apply cursor-pointer transition-colors hover:bg-secondary/60;
+  }
+
+  /* Kbd chip */
+  .kbd {
+    @apply inline-flex h-5 min-w-[20px] items-center justify-center rounded border border-border bg-secondary px-1.5 text-[10px] font-medium text-muted-foreground;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* Status dot */
+  .dot {
+    @apply inline-block h-1.5 w-1.5 rounded-full;
+  }
+
+  /* Interactive subject / chapter tiles */
+  .quest-tile {
+    @apply border-border bg-card text-foreground transition-all duration-200;
+  }
+
+  .quest-tile:hover,
+  .quest-tile[data-selected="true"],
+  .quest-tile[data-state="open"] {
+    /* Same hue as buttons, slightly deeper so large tiles don't feel neon */
+    background-color: color-mix(in srgb, hsl(var(--primary)) 78%, black) !important;
+    background-image: none !important;
+    border-color: color-mix(in srgb, hsl(var(--primary)) 78%, black);
+    color: #fff;
+    box-shadow: 0 8px 24px -12px color-mix(in srgb, hsl(var(--primary)) 55%, transparent);
+  }
+
+  .quest-tile:hover,
+  .quest-tile[data-selected="true"],
+  .quest-tile[data-state="open"],
+  .quest-tile:hover *:not(svg):not(path),
+  .quest-tile[data-selected="true"] *:not(svg):not(path),
+  .quest-tile[data-state="open"] *:not(svg):not(path) {
+    color: #fff;
+  }
+
+  .quest-tile:hover svg,
+  .quest-tile[data-selected="true"] svg,
+  .quest-tile[data-state="open"] svg {
+    color: #fff;
+    stroke: #fff;
+  }
+
+  .quest-tile:hover a,
+  .quest-tile[data-selected="true"] a,
+  .quest-tile[data-state="open"] a {
+    border-color: rgb(255 255 255 / 0.4) !important;
+    background-color: rgb(255 255 255 / 0.18) !important;
+    color: #fff !important;
+  }
+
+  /* Chips / number badges */
+  .quest-tile:hover [class*="rounded"],
+  .quest-tile[data-selected="true"] [class*="rounded"],
+  .quest-tile[data-state="open"] [class*="rounded"] {
+    border-color: rgb(255 255 255 / 0.35);
+  }
+
+  .quest-tile:hover [class*="bg-secondary"],
+  .quest-tile[data-selected="true"] [class*="bg-secondary"],
+  .quest-tile[data-state="open"] [class*="bg-secondary"],
+  .quest-tile:hover [class*="bg-primary"],
+  .quest-tile[data-selected="true"] [class*="bg-primary"],
+  .quest-tile[data-state="open"] [class*="bg-primary"],
+  .quest-tile:hover [class*="bg-success"],
+  .quest-tile[data-selected="true"] [class*="bg-success"],
+  .quest-tile[data-state="open"] [class*="bg-success"],
+  .quest-tile:hover [class*="bg-warning"],
+  .quest-tile[data-selected="true"] [class*="bg-warning"],
+  .quest-tile[data-state="open"] [class*="bg-warning"] {
+    background-color: rgb(255 255 255 / 0.2) !important;
+    color: #fff !important;
+  }
+
+  /* Progress track */
+  .quest-tile:hover .h-1\.5,
+  .quest-tile:hover .h-2,
+  .quest-tile[data-selected="true"] .h-1\.5,
+  .quest-tile[data-selected="true"] .h-2,
+  .quest-tile[data-state="open"] .h-1\.5,
+  .quest-tile[data-state="open"] .h-2 {
+    background-color: rgb(255 255 255 / 0.28) !important;
+  }
+
+  /* Progress fill */
+  .quest-tile:hover .h-1\.5 > div,
+  .quest-tile:hover .h-2 > div,
+  .quest-tile[data-selected="true"] .h-1\.5 > div,
+  .quest-tile[data-selected="true"] .h-2 > div,
+  .quest-tile[data-state="open"] .h-1\.5 > div,
+  .quest-tile[data-state="open"] .h-2 > div {
+    background-color: #fff !important;
+  }
+}
+
+@layer utilities {
+  .text-balance { text-wrap: balance; }
+  .border-hairline { border-width: 1px; }
+}

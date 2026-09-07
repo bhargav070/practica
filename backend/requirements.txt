@@ -1,0 +1,17 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+alembic
+psycopg2-binary
+redis
+python-jose[cryptography]
+passlib[bcrypt]
+pydantic-settings
+email-validator
+python-multipart
+structlog
+faker
+pytest
+httpx
+deep-translator
+razorpay

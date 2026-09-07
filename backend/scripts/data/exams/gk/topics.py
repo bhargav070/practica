@@ -1,0 +1,57 @@
+"""Shared GK topic catalogue (mirrors seed_gk_data.SUBJECT_TOPICS)."""
+
+from __future__ import annotations
+
+SUBJECT_TOPICS: dict[str, list[str]] = {
+    "Rajasthan GK": [
+        "Prehistoric & Sources of History",
+        "Major Dynasties & Administration",
+        "Freedom Prajamandal & Integration",
+        "Art Architecture Forts & Monuments",
+        "Folk Arts Music Dance & Handicrafts",
+        "Language Literature & Dialects",
+        "Fairs Festivals Customs & Folk Deities",
+        "Physiography Aravalli Thar & Plateaus",
+        "Climate & Rainfall",
+        "Rivers Lakes & Irrigation",
+        "Soils Vegetation Biodiversity & Wildlife",
+        "Minerals & Industries",
+        "Agriculture & Livestock",
+        "Population Tribes Urbanization & Tourism",
+        "Political & Administrative System",
+        "Panchayati Raj & ULBs",
+        "State Commissions & Bodies",
+        "Economy Budget Schemes & Infrastructure",
+        "Rajasthan Current Snapshot",
+    ],
+    "India GK": [
+        "Constitution at a Glance",
+        "Union & State Organs Fact Sheets",
+        "Constitutional & Non-Constitutional Bodies",
+        "National Symbols Capitals States & UTs",
+        "Census & Demographics",
+        "Physical India Mountains Rivers Soils Climate",
+        "Resources Crops Industries & Transport",
+        "Freedom Struggle Timeline & Personalities",
+        "Art & Culture Quick Facts",
+        "Economy Snapshot Budget RBI & Schemes",
+        "Science Space & Defence Highlights",
+        "Environment Parks Biospheres & Ramsar",
+    ],
+    "World GK": [
+        "Continents Oceans & Major Landforms",
+        "World Climates & Vegetation",
+        "International Organisations HQ & Reports",
+        "Straits Canals & Borders",
+        "Major Rivers & Mountains",
+        "Global Indices & Reports",
+        "Contemporary World Hotspots",
+    ],
+    "Static Misc GK": [
+        "Awards & Honours",
+        "Books & Authors",
+        "Sports",
+        "Important Days",
+        "Superlatives & Firsts in India",
+    ],
+}
