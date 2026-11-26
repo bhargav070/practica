@@ -8,11 +8,13 @@ import { openRazorpayCheckout } from "@/lib/razorpay";
 import type { CheckoutCreateResponse, CheckoutVerifyResponse, PlanItem, SubscriptionState } from "@/types/api";
 import { useAuth } from "@/context/auth-context";
 import { useSelectedExam } from "@/hooks/useSelectedExam";
+import { useLiveExams } from "@/hooks/useExams";
 import { cn } from "@/lib/utils";
 
 export default function Pricing() {
   const { accessToken, user } = useAuth();
-  const { examCode } = useSelectedExam();
+  const { examCode, setExamCode } = useSelectedExam();
+  const { data: liveExams = [] } = useLiveExams();
   const qc = useQueryClient();
 
   const { data: plans = [] } = useQuery({
@@ -141,6 +143,22 @@ export default function Pricing() {
                   ) : null}
                 </div>
                 <p className="mt-2 text-[13px] text-muted-foreground">{p.description}</p>
+                {p.sku === "exam_single" && liveExams.length > 0 ? (
+                  <label className="mt-3 block text-[12px] text-muted-foreground">
+                    Course
+                    <select
+                      value={examCode}
+                      onChange={(ev) => setExamCode(ev.target.value)}
+                      className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-[13px] text-foreground"
+                    >
+                      {liveExams.map((exam) => (
+                        <option key={exam.code} value={exam.code}>
+                          {exam.name} ({exam.code})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
                 {isFree ? (
                   accessToken ? (
                     <div className="mt-5 block w-full rounded-md border border-border px-3 py-2 text-center text-[13px] text-muted-foreground">

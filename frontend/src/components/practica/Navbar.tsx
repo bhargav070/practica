@@ -13,6 +13,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import ThemeToggle from "@/components/practica/ThemeToggle";
 import { Logo } from "@/components/practica/PracticaLogo";
+import ExamSwitcher from "@/components/practica/ExamSwitcher";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/auth-context";
 import { useSelectedExam } from "@/hooks/useSelectedExam";
@@ -143,13 +144,7 @@ export default function Navbar() {
             <>
               {showAppNav ? (
                 <>
-                  <Link
-                    to="/app/exams"
-                    className="hidden rounded-md border border-border px-2 py-1 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-foreground lg:inline"
-                    title="Change exam"
-                  >
-                    {examCode.toUpperCase()}
-                  </Link>
+                  <ExamSwitcher />
                   <div className="hidden items-center gap-1.5 rounded-md border border-border bg-secondary/60 px-2.5 py-1 sm:flex">
                     <Flame className="h-3.5 w-3.5 text-warning" />
                     <span className="font-mono text-[12px] font-semibold">{user?.streak_count ?? "—"}</span>
@@ -157,7 +152,7 @@ export default function Navbar() {
                 </>
               ) : null}
               <DropdownMenu>
-                <DropdownMenuTrigger className="flex items-center gap-1.5 rounded-md p-0.5 pr-2 hover:bg-secondary">
+                <DropdownMenuTrigger aria-label="Account menu" className="flex items-center gap-1.5 rounded-md p-0.5 pr-2 hover:bg-secondary">
                   <Avatar className="h-7 w-7">
                     {user?.avatar_url ? <AvatarImage src={user.avatar_url} alt="" /> : null}
                     <AvatarFallback className="bg-primary/15 text-[11px] font-semibold text-primary">{initials.slice(0, 2)}</AvatarFallback>

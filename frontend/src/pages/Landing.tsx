@@ -4,7 +4,8 @@ import { useEffect } from "react";
 import Navbar from "@/components/practica/Navbar";
 import { PracticaMark } from "@/components/practica/PracticaLogo";
 import { StatusBadge } from "@/components/practica/Badges";
-import { exams } from "@/lib/practica-data";
+import { COMING_SOON_EXAMS, examLabel, useExams } from "@/hooks/useExams";
+import { saveExamCode } from "@/hooks/useSelectedExam";
 import { useAuth } from "@/context/auth-context";
 
 const features = [
@@ -20,6 +21,12 @@ export default function Landing() {
   const nav = useNavigate();
   const { hash } = useLocation();
   const { accessToken } = useAuth();
+  const { data: apiExams = [] } = useExams();
+  const liveExams = apiExams.filter((e) => e.is_live);
+  const examCards = [
+    ...liveExams,
+    ...COMING_SOON_EXAMS.filter((soon) => !apiExams.some((e) => e.code === soon.code)),
+  ];
 
   useEffect(() => {
     if (!hash) return;
@@ -28,10 +35,11 @@ export default function Landing() {
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [hash]);
 
-  function onExamClick(examId: string, status: string) {
-    if (status === "coming-soon") return;
+  function onExamClick(code: string, live: boolean) {
+    if (!live) return;
+    saveExamCode(code);
     if (!accessToken) {
-      nav("/login", { state: { from: "/app/exams", examHint: examId } });
+      nav("/login", { state: { from: "/app/exams", examHint: code } });
       return;
     }
     nav("/app/exams");
@@ -58,7 +66,7 @@ export default function Landing() {
               Practice smarter for <span className="text-primary">government exams</span>.
             </h1>
             <p className="mx-auto mt-5 max-w-xl text-balance text-base text-muted-foreground md:text-lg">
-              Practica is a platform for UPSC, SSC, Banking and Railways. Drill topics, simulate exams, track weaknesses — all in one fast, no-nonsense workspace.
+            Practica is a platform for UPSC, SSC, Banking, Railways, Teaching, GATE, JEE and NEET. Drill topics, simulate exams, track weaknesses — all in one fast workspace.
             </p>
             <div className="mt-8 flex items-center justify-center gap-3">
               <Link
@@ -72,9 +80,9 @@ export default function Landing() {
               </Link>
             </div>
             <div className="mt-6 flex items-center justify-center gap-6 text-[12px] text-muted-foreground">
-              <span className="font-mono">12,480+ questions</span>
+              <span className="font-mono">{liveExams.reduce((n, e) => n + (e.question_count || 0), 0).toLocaleString()}+ questions</span>
               <span>·</span>
-              <span className="font-mono">4 exams live</span>
+              <span className="font-mono">{liveExams.length || "—"} exams live</span>
               <span>·</span>
               <span className="font-mono">No credit card</span>
             </div>
@@ -178,28 +186,33 @@ export default function Landing() {
             </Link>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {exams.map((e) => (
+            {examCards.map((e) => {
+              const live = Boolean(e.is_live);
+              return (
               <button
                 key={e.id}
                 type="button"
-                disabled={e.status === "coming-soon"}
-                onClick={() => onExamClick(e.id, e.status)}
+                disabled={!live}
+                onClick={() => onExamClick(e.code, live)}
                 className="group rounded-lg border border-border bg-card p-4 text-left transition-all hover:border-primary/40 hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-70"
               >
                 <div className="mb-3 flex items-start justify-between">
                   <div className="grid h-9 w-9 place-items-center rounded-md bg-secondary font-mono text-[11px] font-bold text-muted-foreground group-hover:bg-primary/15 group-hover:text-primary">
-                    {e.code}
+                    {examLabel(e).slice(0, 4)}
                   </div>
-                  <StatusBadge status={e.status} />
+                  <StatusBadge status={live ? "available" : "coming-soon"} />
                 </div>
                 <div className="text-[14px] font-semibold">{e.name}</div>
-                <div className="mt-0.5 text-[11px] text-muted-foreground">{e.fullName}</div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">{e.category || e.description}</div>
                 <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-[11px] text-muted-foreground">
-                  <span className="font-mono">{e.questions > 0 ? `${e.questions.toLocaleString()} Qs` : "Soon"}</span>
-                  <span className="font-mono">{e.aspirants}</span>
+                  <span className="font-mono">
+                    {live && (e.question_count ?? 0) > 0 ? `${(e.question_count ?? 0).toLocaleString()} Qs` : live ? "Catalogue" : "Soon"}
+                  </span>
+                  <span className="font-mono">{e.category || ""}</span>
                 </div>
               </button>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>

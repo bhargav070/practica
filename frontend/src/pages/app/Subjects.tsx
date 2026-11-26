@@ -67,7 +67,7 @@ export default function Subjects() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
-            {examCode.toUpperCase()} catalogue
+            {examCode.replace(/_/g, " ").toUpperCase()} catalogue
           </div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">Subject map</h1>
           <p className="mt-1 text-[13px] text-muted-foreground">

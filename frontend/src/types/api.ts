@@ -44,6 +44,10 @@ export type ExamDto = {
   is_live: boolean;
   access_level?: "full" | "free" | "locked" | string;
   is_locked?: boolean;
+  short_label?: string;
+  category?: string;
+  question_count?: number;
+  topic_count?: number;
 };
 
 export type SubjectDto = {

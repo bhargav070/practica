@@ -8,6 +8,7 @@ import { API_URL } from "@/lib/constants";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/auth-context";
 import type { TokenPair } from "@/types/api";
+import { saveExamCode } from "@/hooks/useSelectedExam";
 
 export default function Login() {
   const nav = useNavigate();
@@ -18,6 +19,19 @@ export default function Login() {
   const [password, setPassword] = useState("");
 
   const googleRedirectUri = `${window.location.origin}/login/google/callback`;
+
+  // async function startGoogle() {
+  //   setLoading(true);
+  //   try {
+  //     const { data } = await axios.get<{ url: string }>(`${API_URL}/auth/google/url`, {
+  //       params: { redirect_uri: googleRedirectUri },
+  //     });
+  //     window.location.href = data.url;
+  //   } catch {
+  //     toast.error("Google login not configured or redirect URI denied.");
+  //     setLoading(false);
+  //   }
+  // }
 
   async function startGoogle() {
     setLoading(true);
@@ -45,7 +59,9 @@ export default function Login() {
               const { data } = await api.post<TokenPair>("/auth/login", { email, password });
               setTokens(data);
               toast.success("Welcome back");
-              const to = (loc.state as { from?: string })?.from ?? "/app";
+              const st = loc.state as { from?: string; examHint?: string } | null;
+              if (st?.examHint) saveExamCode(st.examHint);
+              const to = st?.from ?? "/app";
               nav(to, { replace: true });
             } catch {
               toast.error("Invalid email or password");
@@ -79,20 +95,24 @@ export default function Login() {
 
           <div className="space-y-3">
             <div>
-              <label className="text-[12px] font-medium text-muted-foreground">Email</label>
+              <label htmlFor="login-email" className="text-[12px] font-medium text-muted-foreground">Email</label>
               <input
+                id="login-email"
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-[13px] outline-none ring-primary/30 focus:border-primary focus:ring-2"
               />
             </div>
             <div>
-              <label className="text-[12px] font-medium text-muted-foreground">Password</label>
+              <label htmlFor="login-password" className="text-[12px] font-medium text-muted-foreground">Password</label>
               <input
+                id="login-password"
                 type="password"
                 required
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-[13px] outline-none ring-primary/30 focus:border-primary focus:ring-2"

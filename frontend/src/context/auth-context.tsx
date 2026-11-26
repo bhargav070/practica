@@ -1,3 +1,9 @@
+/**
+ * Access/refresh JWTs are stored in localStorage (see persistTokens).
+ * Tradeoff: XSS can steal tokens. httpOnly cookies need CSRF + SameSite and a
+ * coordinated backend Set-Cookie. Deferred until HTTPS and a single API origin
+ * are guaranteed in production.
+ */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { api, attachAuth, persistTokens, readStoredTokens, refreshAccess } from "@/lib/api";

@@ -27,9 +27,14 @@ export default function LoginGoogleCallback() {
         setTokens(data);
         toast.success("Signed in with Google");
         nav("/app", { replace: true });
-      } catch {
-        setMsg("Google sign-in failed. Check OAuth client IDs and backend env.");
-        toast.error("Google login failed");
+      } catch (e: unknown) {
+        const detail = (e as { response?: { data?: { detail?: string } } }).response?.data?.detail;
+        const msg =
+          typeof detail === "string"
+            ? detail
+            : "Google sign-in failed. Check OAuth client IDs, redirect URI, and backend env.";
+        setMsg(msg);
+        toast.error(msg);
         setTimeout(() => nav("/login", { replace: true }), 2000);
       }
     }

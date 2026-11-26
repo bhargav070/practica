@@ -17,8 +17,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { ExamDto } from "@/types/api";
 import { useSelectedExam } from "@/hooks/useSelectedExam";
+import { useLiveExams } from "@/hooks/useExams";
 import { cn } from "@/lib/utils";
 import { useUiSounds } from "@/hooks/useUiSounds";
 import { ProgressBar, CircularProgress } from "@/components/practica/Progress";
@@ -115,13 +115,7 @@ export default function TargetPractice() {
 
   const tip = useMemo(() => tips[Math.floor(Date.now() / 86400000) % tips.length], []);
 
-  const { data: exams = [] } = useQuery({
-    queryKey: ["exams"],
-    queryFn: async () => {
-      const { data } = await api.get<ExamDto[]>("/exams");
-      return data.filter((e) => e.is_live);
-    },
-  });
+  const { data: exams = [] } = useLiveExams();
 
   const { data: plan, isLoading } = useQuery({
     queryKey: ["target-practice", "active", selectedExam],
