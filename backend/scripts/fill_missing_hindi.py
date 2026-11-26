@@ -850,6 +850,24 @@ def load_raw_rows(exam: str) -> list[dict]:
             cleaned.append(item)
         return cleaned
 
+    from data.exams import EXAM_QUESTION_LOADERS, get_exam_questions
+
+    if exam in EXAM_QUESTION_LOADERS:
+        rows = get_exam_questions(exam)
+        cleaned = []
+        for row in rows:
+            item = dict(row)
+            for f in (
+                "question_text_hi",
+                "option_a_hi",
+                "option_b_hi",
+                "option_c_hi",
+                "option_d_hi",
+                "explanation_hi",
+            ):
+                item.pop(f, None)
+            cleaned.append(item)
+        return cleaned
     raise ValueError(exam)
 
 
@@ -976,7 +994,9 @@ def sync_db(exam_codes: list[str]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--exam", choices=["upsc", "ssc_cgl", "gk", "all"], default="all")
+    from data.exams import list_exam_codes
+
+    parser.add_argument("--exam", choices=[*list_exam_codes(), "all"], default="all")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--skip-sync", action="store_true")
@@ -991,7 +1011,7 @@ def main() -> None:
         help="Rebuild all Hindi entries from templates/cache (fixes leftover English fragments).",
     )
     args = parser.parse_args()
-    exams = ["upsc", "ssc_cgl", "gk"] if args.exam == "all" else [args.exam]
+    exams = list_exam_codes() if args.exam == "all" else [args.exam]
     for exam in exams:
         generate(
             exam,

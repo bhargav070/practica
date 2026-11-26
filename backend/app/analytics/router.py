@@ -2,7 +2,7 @@ from collections import defaultdict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -32,14 +32,15 @@ def _non_target_clause():
 
 
 def _live_weak_topics_from_answers(db: Session, user_id: UUID, limit: int = 15) -> list[dict]:
-    answer_rows = (
+    grouped = (
         db.query(
-            AttemptAnswer.is_correct,
             Question.topic_id,
             Topic.name,
             Subject.id,
             Subject.name,
             Exam.code,
+            func.count(AttemptAnswer.id),
+            func.coalesce(func.sum(case((AttemptAnswer.is_correct.is_(True), 1), else_=0)), 0),
         )
         .select_from(AttemptAnswer)
         .join(TestAttempt, AttemptAnswer.attempt_id == TestAttempt.id)
@@ -49,44 +50,25 @@ def _live_weak_topics_from_answers(db: Session, user_id: UUID, limit: int = 15) 
         .join(Subject, Topic.subject_id == Subject.id)
         .join(Exam, Subject.exam_id == Exam.id)
         .filter(TestAttempt.user_id == user_id, _non_target_clause())
+        .group_by(Question.topic_id, Topic.name, Subject.id, Subject.name, Exam.code)
         .all()
     )
-    stats: dict[str, dict] = {}
-    for is_correct, topic_id, topic_name, subject_id, subject_name, exam_code in answer_rows:
-        key = str(topic_id)
-        row = stats.setdefault(
-            key,
+    weak = []
+    for topic_id, topic_name, subject_id, subject_name, exam_code, total, correct in grouped:
+        if not total:
+            continue
+        acc = round(int(correct) / int(total) * 100, 1)
+        weak.append(
             {
-                "topic_id": key,
+                "topic_id": str(topic_id),
                 "topic_name": topic_name,
                 "subject_id": str(subject_id),
                 "subject_name": subject_name,
                 "exam_code": (exam_code or "").lower(),
-                "correct": 0,
-                "total": 0,
-            },
-        )
-        row["total"] += 1
-        if is_correct:
-            row["correct"] += 1
-
-    weak = []
-    for row in stats.values():
-        if row["total"] < 1:
-            continue
-        acc = round(row["correct"] / row["total"] * 100, 1)
-        weak.append(
-            {
-                "topic_id": row["topic_id"],
-                "topic_name": row["topic_name"],
-                "subject_id": row["subject_id"],
-                "subject_name": row["subject_name"],
-                "exam_code": row["exam_code"],
                 "accuracy_pct": acc,
-                "attempts": row["total"],
+                "attempts": int(total),
             }
         )
-    # Lowest accuracy first among attempted topics
     weak.sort(key=lambda x: (x["accuracy_pct"], -x["attempts"]))
     return weak[:limit]
 
@@ -345,13 +327,13 @@ def overview(db: Session = Depends(get_db), user: User = Depends(get_current_use
         .filter(TestAttempt.user_id == user.id, _non_target_clause())
         .count()
     )
-    avg_rows = (
-        db.query(TestAttempt.accuracy_pct)
+    overall_raw = (
+        db.query(func.avg(TestAttempt.accuracy_pct))
         .join(Test, TestAttempt.test_id == Test.id)
         .filter(TestAttempt.user_id == user.id, _non_target_clause())
-        .all()
+        .scalar()
     )
-    overall = round(sum(r[0] for r in avg_rows) / len(avg_rows), 2) if avg_rows else 0
+    overall = round(float(overall_raw or 0), 2)
 
     answer_count = (
         db.query(func.count(AttemptAnswer.id))

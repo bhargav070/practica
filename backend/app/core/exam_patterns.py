@@ -17,6 +17,16 @@ EXAM_TIMING: dict[str, ExamTiming] = {
     "upsc": ExamTiming(seconds_per_question=72, full_mock_questions=100, full_mock_time_sec=7200),
     # SSC CGL Tier-I: 100 questions, 60 minutes (~36s/Q)
     "ssc_cgl": ExamTiming(seconds_per_question=36, full_mock_questions=100, full_mock_time_sec=3600),
+    "ssc_chsl": ExamTiming(seconds_per_question=36, full_mock_questions=100, full_mock_time_sec=3600),
+    "ssc_gd": ExamTiming(seconds_per_question=45, full_mock_questions=80, full_mock_time_sec=3600),
+    "rrb_ntpc": ExamTiming(seconds_per_question=54, full_mock_questions=100, full_mock_time_sec=5400),
+    "ibps_clerk": ExamTiming(seconds_per_question=36, full_mock_questions=100, full_mock_time_sec=3600),
+    "ibps_po": ExamTiming(seconds_per_question=36, full_mock_questions=100, full_mock_time_sec=3600),
+    "ctet": ExamTiming(seconds_per_question=60, full_mock_questions=150, full_mock_time_sec=9000),
+    "reet": ExamTiming(seconds_per_question=60, full_mock_questions=150, full_mock_time_sec=9000),
+    "gate": ExamTiming(seconds_per_question=166, full_mock_questions=65, full_mock_time_sec=10800),
+    "jee": ExamTiming(seconds_per_question=144, full_mock_questions=75, full_mock_time_sec=10800),
+    "neet": ExamTiming(seconds_per_question=60, full_mock_questions=180, full_mock_time_sec=10800),
 }
 
 DEFAULT_TIMING = ExamTiming(seconds_per_question=72, full_mock_questions=100, full_mock_time_sec=7200)
@@ -79,7 +89,23 @@ def mock_catalogue(exam_code: str) -> list[MockTemplate]:
             for index, (title, description) in enumerate(labels, start=1)
         ]
 
-    return []
+    pretty = exam_code.replace("_", " ").upper()
+    labels = [
+        ("Full Mock #1", f"Timed mixed paper for {pretty} using catalogue questions."),
+        ("Full Mock #2", f"Second full-length mix for {pretty}."),
+        ("Full Mock #3", f"Third full-length mix for {pretty}."),
+    ]
+    return [
+        MockTemplate(
+            id=f"{exam_code}-full-mock-{index}",
+            exam_code=exam_code,
+            name=f"{pretty} — {title}",
+            num_questions=timing.full_mock_questions,
+            time_limit_sec=timing.full_mock_time_sec,
+            description=description,
+        )
+        for index, (title, description) in enumerate(labels, start=1)
+    ]
 
 
 def get_mock_template(exam_code: str, mock_id: str) -> MockTemplate | None:

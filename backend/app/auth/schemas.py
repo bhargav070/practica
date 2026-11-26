@@ -12,7 +12,8 @@ class SignupRequest(BaseModel):
 
     password: str = Field(min_length=8, max_length=128)
 
-    email_verification_token: str = Field(min_length=20, max_length=4096)
+    # Optional: guest signup without OTP. Required for paid signup checkout (verify before pay).
+    email_verification_token: str | None = Field(default=None, min_length=20, max_length=4096)
 
 
 
@@ -114,7 +115,7 @@ class OtpSendRequest(BaseModel):
 
     email: EmailStr
 
-    purpose: str = Field(default="signup", pattern="^(signup)$")
+    purpose: str = Field(default="signup", pattern="^(signup|checkout)$")
 
 
 
@@ -142,7 +143,7 @@ class OtpVerifyRequest(BaseModel):
 
     otp: str = Field(min_length=4, max_length=8)
 
-    purpose: str = Field(default="signup", pattern="^(signup)$")
+    purpose: str = Field(default="signup", pattern="^(signup|checkout)$")
 
 
 

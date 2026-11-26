@@ -16,31 +16,17 @@ import redis
 from jose import JWTError, jwt
 
 from app.core.config import settings
+from app.core.redis_client import redis_client
 from app.core.security import _create_token
 
 logger = logging.getLogger(__name__)
 
 _memory_otps: dict[str, tuple[str, float]] = {}
 _memory_lock = Lock()
-_redis_client: redis.Redis | None = None
-_redis_failed = False
 
 
 def _redis() -> redis.Redis | None:
-    global _redis_client, _redis_failed
-    if _redis_failed:
-        return None
-    if _redis_client is not None:
-        return _redis_client
-    try:
-        client = redis.from_url(settings.redis_url, decode_responses=True, socket_connect_timeout=1.5)
-        client.ping()
-        _redis_client = client
-        return _redis_client
-    except Exception:
-        _redis_failed = True
-        logger.warning("Redis unavailable for OTP storage — using in-memory fallback.")
-        return None
+    return redis_client(ping=False)
 
 
 def _otp_key(purpose: str, email: str) -> str:
@@ -57,6 +43,8 @@ def generate_otp() -> str:
 
 
 def store_otp(*, email: str, purpose: str, otp: str) -> None:
+    from fastapi import HTTPException, status
+
     key = _otp_key(purpose, email)
     digest = _hash_otp(otp)
     ttl = settings.otp_ttl_seconds
@@ -64,6 +52,12 @@ def store_otp(*, email: str, purpose: str, otp: str) -> None:
     if client is not None:
         client.setex(key, ttl, digest)
         return
+    if settings.otp_require_redis:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Verification temporarily unavailable. Try again shortly.",
+        )
+    logger.warning("Redis unavailable for OTP storage — using in-memory fallback (single process only).")
     with _memory_lock:
         _memory_otps[key] = (digest, time.time() + ttl)
 
@@ -78,6 +72,8 @@ def verify_stored_otp(*, email: str, purpose: str, otp: str) -> bool:
             return False
         client.delete(key)
         return True
+    if settings.otp_require_redis:
+        return False
     with _memory_lock:
         row = _memory_otps.get(key)
         if not row:
@@ -129,9 +125,12 @@ def send_otp_email(*, to_email: str, otp: str) -> None:
     if provider == "smtp" and settings.smtp_host.strip():
         _send_smtp(to_email, subject, body)
         return
-    # Dev / fallback — always log so local signup works without mail infra.
-    logger.info("OTP for %s: %s (email_provider=%s)", to_email, otp, provider)
-    print(f"[practica-otp] {to_email} => {otp}", flush=True)
+    # Dev / fallback — log OTP only outside production.
+    if settings.environment != "production":
+        logger.info("OTP for %s: %s (email_provider=%s)", to_email, otp, provider)
+        print(f"[practica-otp] {to_email} => {otp}", flush=True)
+    else:
+        logger.info("OTP dispatched for %s (email_provider=%s)", to_email, provider)
 
 
 def _send_smtp(to_email: str, subject: str, body: str) -> None:
@@ -156,5 +155,5 @@ def _send_resend(to_email: str, subject: str, body: str) -> None:
         timeout=20.0,
     )
     if resp.status_code >= 400:
-        logger.error("Resend failed: %s %s", resp.status_code, resp.text)
+        logger.error("Resend failed: status=%s", resp.status_code)
         raise RuntimeError("Failed to send verification email")

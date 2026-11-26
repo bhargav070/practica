@@ -25,6 +25,7 @@ from app.billing.service import (
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user, get_current_user_optional
+from app.core.rate_limit import rate_limit
 from app.shared.models import User
 
 router = APIRouter(prefix="/billing", tags=["billing"])
@@ -78,6 +79,7 @@ def checkout_create(
     payload: CheckoutCreateRequest,
     db: Session = Depends(get_db),
     user: User | None = Depends(get_current_user_optional),
+    _: None = Depends(rate_limit("checkout_create", 10, 60)),
 ):
     if payload.purpose == "purchase":
         if not user:
@@ -103,7 +105,7 @@ def checkout_create(
 
 @router.post("/checkout/mock-confirm", response_model=MockConfirmResponse)
 def checkout_mock_confirm(payload: MockConfirmRequest, db: Session = Depends(get_db)):
-    if settings.environment == "production" and settings.resolved_payment_provider() != "mock":
+    if settings.is_production:
         raise HTTPException(status_code=403, detail="Mock confirm disabled in production.")
     try:
         checkout_id = uuid.UUID(payload.checkout_id)
@@ -142,6 +144,6 @@ async def razorpay_webhook(
 
 @router.post("/purchase/mock", response_model=SubscriptionStateResponse)
 def purchase_mock(payload: MockPurchaseRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    if settings.environment == "production":
+    if settings.is_production:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Mock checkout is disabled in production.")
     return mock_purchase(db, user, payload.sku, payload.exam_code)

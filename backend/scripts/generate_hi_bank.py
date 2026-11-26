@@ -154,30 +154,28 @@ def translate_text(translator, text: str, cache: dict[str, str]) -> str:
 
 
 def bank_path_for(exam: str) -> Path:
-    if exam == "upsc":
-        return SCRIPTS / "data" / "exams" / "upsc" / "questions" / "hi_bank.json"
-    if exam == "ssc_cgl":
-        return SCRIPTS / "data" / "exams" / "ssc_cgl" / "questions" / "hi_bank.json"
-    if exam == "gk":
-        return SCRIPTS / "data" / "exams" / "gk" / "questions" / "hi_bank.json"
-    raise ValueError(exam)
+    nested = {
+        "upsc": SCRIPTS / "data" / "exams" / "upsc" / "questions" / "hi_bank.json",
+        "ssc_cgl": SCRIPTS / "data" / "exams" / "ssc_cgl" / "questions" / "hi_bank.json",
+        "gk": SCRIPTS / "data" / "exams" / "gk" / "questions" / "hi_bank.json",
+    }
+    if exam in nested:
+        return nested[exam]
+    return SCRIPTS / "data" / "exams" / exam / "questions" / "hi_bank.json"
 
 
 def load_rows(exam: str) -> list[dict]:
+    from data.exams import get_exam_questions
+
     if exam == "upsc":
         from data.exams.upsc.questions import build_all_questions
 
-        # Build without hi enrich recursion — import modules directly
         return build_all_questions(expand_cross_topic=False)
-    if exam == "ssc_cgl":
-        from data.exams.ssc_cgl.questions import build_all_ssc_questions
-
-        return build_all_ssc_questions()
     if exam == "gk":
         from data.exams.gk.content import build_all_questions as build_gk
 
         return build_gk(per_topic_target=45)
-    raise ValueError(exam)
+    return get_exam_questions(exam)
 
 
 def generate_for_exam(exam: str, *, limit: int | None = None, skip_explanations: bool = True) -> None:
@@ -238,7 +236,9 @@ def generate_for_exam(exam: str, *, limit: int | None = None, skip_explanations:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--exam", choices=["upsc", "ssc_cgl", "gk", "all"], default="all")
+    from data.exams import list_exam_codes
+
+    parser.add_argument("--exam", choices=[*list_exam_codes(), "all"], default="all")
     parser.add_argument("--limit", type=int, default=None, help="Translate only first N unique stems (smoke test)")
     parser.add_argument(
         "--with-explanations",
@@ -246,7 +246,7 @@ def main() -> None:
         help="Also translate explanation text (slower)",
     )
     args = parser.parse_args()
-    exams = ["upsc", "ssc_cgl", "gk"] if args.exam == "all" else [args.exam]
+    exams = list_exam_codes() if args.exam == "all" else [args.exam]
     for exam in exams:
         generate_for_exam(exam, limit=args.limit, skip_explanations=not args.with_explanations)
 

@@ -1,3 +1,4 @@
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.shared.models import Exam
@@ -33,22 +34,29 @@ def ensure_exam_catalogue(db: Session) -> None:
         if not exam:
             if spec["code"] == "upsc_cse_prelims":
                 continue
-            db.add(
-                Exam(
-                    code=spec["code"],
-                    name=spec["name"],
-                    description=spec["description"],
-                    is_live=spec["is_live"],
+            try:
+                db.add(
+                    Exam(
+                        code=spec["code"],
+                        name=spec["name"],
+                        description=spec["description"],
+                        is_live=spec["is_live"],
+                        lifecycle_state="published" if spec["is_live"] else "disabled",
+                    )
                 )
-            )
-            changed = True
+                db.flush()
+                changed = True
+            except IntegrityError:
+                db.rollback()
             continue
         if spec["code"] == "upsc_cse_prelims" and exam.is_live:
             exam.is_live = False
+            exam.lifecycle_state = "disabled"
             changed = True
         if spec["code"] == "upsc_cse_mains":
-            if exam.is_live:
+            if exam.is_live or exam.lifecycle_state == "published":
                 exam.is_live = False
+                exam.lifecycle_state = "disabled"
                 changed = True
             if not (exam.description or "").strip():
                 exam.description = spec["description"]

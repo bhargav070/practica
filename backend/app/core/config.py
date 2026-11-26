@@ -13,6 +13,8 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg2://postgres:postgres@localhost:5432/upsc_practice_ai"
     redis_url: str = "redis://localhost:6379/0"
+    db_pool_size: int = 8
+    db_max_overflow: int = 12
 
     jwt_secret_key: str = "change_me_in_production"
     jwt_algorithm: str = "HS256"
@@ -26,7 +28,7 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3000",
         "http://127.0.0.1:8080",
     ]
-    # Dev-friendly fallback: allow localhost/127.0.0.1 on any port for browser apps.
+    # Dev-only. Production ignores this and uses cors_origins exclusively.
     cors_allow_origin_regex: str = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
 
     @field_validator("cors_origins", mode="before")
@@ -51,6 +53,13 @@ class Settings(BaseSettings):
 
     google_oauth_client_id: str = ""
     google_oauth_client_secret: str = ""
+
+    @field_validator("google_oauth_client_id", "google_oauth_client_secret", mode="before")
+    @classmethod
+    def strip_oauth_secrets(cls, v):
+        if isinstance(v, str):
+            return v.strip()
+        return v
 
     # SKU prices (₹500 single exam, ₹1500 all exams / premium) in paise.
     sku_exam_single_paise: int = 50_000
@@ -82,8 +91,31 @@ class Settings(BaseSettings):
     # Dummy account that skips payment (for local testing).
     demo_account_email: str = "demo@practica.app"
     demo_account_password: str = "Demo@12345"
+    # Dev QA login (premium_all_exams); created on startup when not production.
+    test_full_access_email: str = "t@gmail.com"
+    test_full_access_password: str = "123456789"
+
+    # Admin write API. Empty = fail closed (all /admin routes 401).
+    admin_api_key: str = ""
+
+    rate_limit_enabled: bool = True
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    @property
+    def is_production(self) -> bool:
+        return (self.environment or "").strip().lower() == "production"
+
+    @property
+    def otp_require_redis(self) -> bool:
+        return self.is_production
+
+    @property
+    def cors_origin_regex_effective(self) -> str | None:
+        if self.is_production:
+            return None
+        regex = (self.cors_allow_origin_regex or "").strip()
+        return regex or None
 
     def resolved_payment_provider(self) -> str:
         mode = (self.payment_provider or "auto").strip().lower()

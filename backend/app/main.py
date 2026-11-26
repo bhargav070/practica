@@ -9,12 +9,21 @@ from app.admin.router import router as admin_router
 from app.analytics.router import router as analytics_router
 from app.auth.router import router as auth_router
 from app.billing.router import router as billing_router
+from app.notifications.admin_router import router as recruitment_admin_router
+from app.notifications.router import router as recruitment_router
 from app.core.config import settings
 from app.core.database import Base, engine
+from app.core.ops import RequestLogMiddleware, readiness
+from app.core.production import assert_production_safe
+from app.core.redis_client import redis_client
 from app.core.schema_compat import (
     ensure_auth_schema_compat,
     ensure_billing_schema,
     ensure_content_schema_compat,
+    ensure_course_lifecycle_schema,
+    ensure_canonical_schema,
+    ensure_verification_schema,
+    ensure_recruitment_schema,
     ensure_target_practice_schema,
     ensure_tests_schema_compat,
 )
@@ -29,6 +38,8 @@ from app.modules.current_affairs.router import router as current_affairs_router
 from app.tests.router import router as tests_router
 from app.users.router import router as users_router
 
+assert_production_safe()
+
 if settings.auto_create_tables:
     Base.metadata.create_all(bind=engine)
 
@@ -41,18 +52,29 @@ except Exception:
 if settings.environment != "production":
     ensure_auth_schema_compat(engine)
     ensure_content_schema_compat(engine)
+    ensure_course_lifecycle_schema(engine)
+    ensure_canonical_schema(engine)
+    ensure_verification_schema(engine)
+    ensure_recruitment_schema(engine)
     ensure_tests_schema_compat(engine)
     ensure_target_practice_schema(engine)
     from app.core.schema_compat import ensure_current_affairs_schema
 
     ensure_current_affairs_schema(engine)
     try:
-        from app.auth.service import ensure_demo_account
+        from app.content_pipeline.schema import ensure_pipeline_schema
+
+        ensure_pipeline_schema(engine)
+    except Exception:
+        pass
+    try:
+        from app.auth.service import ensure_demo_account, ensure_test_full_access_account
         from app.core.database import SessionLocal
 
         _db = SessionLocal()
         try:
             ensure_demo_account(_db)
+            ensure_test_full_access_account(_db)
         finally:
             _db.close()
     except Exception:
@@ -71,18 +93,25 @@ class PracticaSecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
-app = FastAPI(title=settings.app_name, version="1.0.0")
+app = FastAPI(
+    title=settings.app_name,
+    version="1.0.0",
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
+)
 
-# Security headers first (inner); CORS last (outermost) so OPTIONS preflight is handled before the rest of the stack.
+# Request log is innermost, then security headers. CORS stays outermost so preflight is handled first.
+app.add_middleware(RequestLogMiddleware)
 app.add_middleware(PracticaSecurityHeadersMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_origin_regex=settings.cors_allow_origin_regex,
+    allow_origin_regex=settings.cors_origin_regex_effective,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Admin-Key", "X-Razorpay-Signature"],
 )
 
 
@@ -106,6 +135,27 @@ def health_db():
                 "detail": "Database is not reachable. Start PostgreSQL and verify DATABASE_URL.",
             },
         )
+
+
+@app.get("/health/ready")
+def health_ready():
+    code, body = readiness()
+    if code == 200:
+        return body
+    return JSONResponse(status_code=code, content=body)
+
+
+@app.get("/health/redis")
+def health_redis():
+    client = redis_client(ping=True)
+    if client is None:
+        if settings.otp_require_redis:
+            return JSONResponse(
+                status_code=503,
+                content={"status": "degraded", "redis": "unreachable"},
+            )
+        return {"status": "degraded", "redis": "unreachable", "otp_fallback": "memory"}
+    return {"status": "ok", "redis": "reachable"}
 
 
 @app.exception_handler(OperationalError)
@@ -132,3 +182,5 @@ app.include_router(tests_router, prefix=settings.api_v1_prefix)
 app.include_router(analytics_router, prefix=settings.api_v1_prefix)
 app.include_router(admin_router, prefix=settings.api_v1_prefix)
 app.include_router(billing_router, prefix=settings.api_v1_prefix)
+app.include_router(recruitment_router, prefix=settings.api_v1_prefix)
+app.include_router(recruitment_admin_router, prefix=settings.api_v1_prefix)

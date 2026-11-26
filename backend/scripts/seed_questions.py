@@ -2,7 +2,36 @@
 
 from __future__ import annotations
 
+from app.content_pipeline.fingerprints import normalize_stem
 from app.shared.models import AttemptAnswer, Difficulty, Exam, Option, Question, Subject, Topic
+
+
+def wipe_pipeline_artifacts(db, exam_code: str) -> dict[str, int]:
+    """Remove content-pipeline records for an exam (nodes cascade with version wipe)."""
+    from app.content_pipeline.models import (
+        ContentPipelineRun,
+        ContentQuestionRecord,
+        ContentSyllabusVersion,
+    )
+
+    exam = db.query(Exam).filter(Exam.code == exam_code).first()
+    if not exam:
+        return {}
+    q_del = (
+        db.query(ContentQuestionRecord)
+        .filter(ContentQuestionRecord.exam_id == exam.id)
+        .delete(synchronize_session=False)
+    )
+    run_del = (
+        db.query(ContentPipelineRun).filter(ContentPipelineRun.exam_id == exam.id).delete(synchronize_session=False)
+    )
+    ver_del = (
+        db.query(ContentSyllabusVersion)
+        .filter(ContentSyllabusVersion.exam_id == exam.id)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return {"question_records": q_del, "pipeline_runs": run_del, "syllabus_versions": ver_del}
 from data.exams.upsc.questions import ALL_QUESTIONS
 
 
@@ -72,6 +101,7 @@ def seed_question_bank(db, rows: list[dict] | None = None, *, exam_code: str = "
     skipped_topic = 0
     skipped_dup = 0
     seen: set[tuple[object, str]] = set()
+    seen_norm: set[tuple[object, str]] = set()
 
     existing_by_key: dict[tuple[object, str], Question] = {}
     if subject_ids:
@@ -86,10 +116,12 @@ def seed_question_bank(db, rows: list[dict] | None = None, *, exam_code: str = "
             continue
         text = row["question_text"]
         key = (topic.id, text)
-        if key in seen:
+        norm_key = (topic.id, normalize_stem(text))
+        if key in seen or norm_key in seen_norm:
             skipped_dup += 1
             continue
         seen.add(key)
+        seen_norm.add(norm_key)
 
         hi_payload = {
             "question_text_hi": row.get("question_text_hi") or "",

@@ -10,6 +10,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.catalog.service import assert_sessions_open, pin_versions, pool_criteria
 from app.core.entitlements import assert_mission_exercise_allowed
 from app.core.exam_patterns import practice_time_limit_sec
 from app.shared.models import (
@@ -244,7 +245,7 @@ def _pick_by_difficulty(
         return []
     query = db.query(Question).filter(
         Question.subject_id.in_(subject_ids),
-        Question.is_active.is_(True),
+        *pool_criteria(),
         Question.difficulty == difficulty,
     )
     if exclude:
@@ -298,6 +299,7 @@ def start_set(db: Session, user: User, plan_id: str, set_index: int):
     exam = db.query(Exam).filter(Exam.id == plan.exam_id).first()
     if not exam:
         raise HTTPException(status_code=404, detail="Exam not found")
+    assert_sessions_open(db, exam)
 
     subjects = db.query(Subject).filter(Subject.exam_id == exam.id).order_by(Subject.order.asc()).all()
     if not subjects:
@@ -327,7 +329,7 @@ def start_set(db: Session, user: User, plan_id: str, set_index: int):
     # Fill shortfall with any difficulty
     needed = entry["num_questions"] - len(selected)
     if needed > 0:
-        fill_q = db.query(Question).filter(Question.subject_id.in_(subject_ids), Question.is_active.is_(True))
+        fill_q = db.query(Question).filter(Question.subject_id.in_(subject_ids), *pool_criteria())
         if used:
             fill_q = fill_q.filter(~Question.id.in_(used))
         fill = fill_q.order_by(func.random()).limit(needed).all()
@@ -346,6 +348,7 @@ def start_set(db: Session, user: User, plan_id: str, set_index: int):
         topic_id=None,
         topic_ids=[],
         question_ids=[str(q.id) for q in selected],
+        question_version_ids=pin_versions(db, selected),
         time_limit_sec=practice_time_limit_sec(exam.code, len(selected)),
         test_kind="target_set",
         mock_template_id=f"target-{plan.id}-{set_index}",

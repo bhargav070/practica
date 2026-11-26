@@ -69,6 +69,9 @@ class Exam(Base):
     name: Mapped[str] = mapped_column(String(160))
     description: Mapped[str] = mapped_column(String(255), default="")
     is_live: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    # draft | review | published | disabled | archived. is_live stays in sync (published only).
+    lifecycle_state: Mapped[str] = mapped_column(String(32), default="published", index=True)
+    content_version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
@@ -126,6 +129,10 @@ class Question(Base):
     tags: Mapped[list[str]] = mapped_column(JSON, default=list)
     source_type: Mapped[str] = mapped_column(String(64), default="seed")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    # legacy_approved keeps the existing bank selectable. New admin writes start as generated.
+    quality_state: Mapped[str] = mapped_column(String(32), default="legacy_approved", index=True)
+    withdrawn: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    version_no: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
     __table_args__ = (Index("ix_questions_subject_topic_active", "subject_id", "topic_id", "is_active"),)
 
@@ -138,6 +145,7 @@ class Test(Base):
     topic_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("topics.id"), index=True, nullable=True)
     topic_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     question_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    question_version_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     time_limit_sec: Mapped[int] = mapped_column(Integer, default=1200)
     test_kind: Mapped[str] = mapped_column(String(32), default="practice", index=True)
     mock_template_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -161,6 +169,9 @@ class AttemptAnswer(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     attempt_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("test_attempts.id", ondelete="CASCADE"), index=True)
     question_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("questions.id"), index=True)
+    question_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("question_versions.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     selected_option: Mapped[Option | None] = mapped_column(Enum(Option), nullable=True)
     is_correct: Mapped[bool] = mapped_column(Boolean, default=False)
     time_spent_sec: Mapped[int] = mapped_column(Integer, default=0)
@@ -246,6 +257,41 @@ class TargetPracticePlan(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
+class QuestionVersion(Base):
+    """Immutable stem/options/key captured when a test is created or a question is edited."""
+
+    __tablename__ = "question_versions"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    question_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), index=True)
+    version_no: Mapped[int] = mapped_column(Integer)
+    snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    __table_args__ = (UniqueConstraint("question_id", "version_no", name="uq_question_version_no"),)
+
+
+class PlatformControl(Base):
+    """Singleton row. content_version keys the published-catalog cache."""
+
+    __tablename__ = "platform_controls"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    content_version: Mapped[int] = mapped_column(Integer, default=1)
+    kill_switch: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
+class AdminAuditLog(Base):
+    __tablename__ = "admin_audit_logs"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    actor: Mapped[str] = mapped_column(String(128), default="admin-api-key")
+    action: Mapped[str] = mapped_column(String(64), index=True)
+    entity_type: Mapped[str] = mapped_column(String(64), index=True)
+    entity_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    from_state: Mapped[str] = mapped_column(String(32), default="")
+    to_state: Mapped[str] = mapped_column(String(32), default="")
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True)
+
+
 class AdminUser(Base):
     __tablename__ = "admin_users"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -287,3 +333,183 @@ class CurrentAffairsSource(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
     __table_args__ = (UniqueConstraint("url", name="uq_current_affairs_sources_url"),)
+
+
+class CanonicalSubject(Base):
+    __tablename__ = "canonical_subjects"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    slug: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
+class CanonicalTopic(Base):
+    __tablename__ = "canonical_topics"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    subject_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("canonical_subjects.id", ondelete="CASCADE"), index=True)
+    slug: Mapped[str] = mapped_column(String(80))
+    name: Mapped[str] = mapped_column(String(160))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    __table_args__ = (UniqueConstraint("subject_id", "slug", name="uq_canonical_topic_slug"),)
+
+
+class CanonicalSubtopic(Base):
+    __tablename__ = "canonical_subtopics"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    topic_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("canonical_topics.id", ondelete="CASCADE"), index=True)
+    slug: Mapped[str] = mapped_column(String(80))
+    name: Mapped[str] = mapped_column(String(160))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    __table_args__ = (UniqueConstraint("topic_id", "slug", name="uq_canonical_subtopic_slug"),)
+
+
+class CanonicalAlias(Base):
+    """A name that must not be treated as the same syllabus unless an admin maps it."""
+
+    __tablename__ = "canonical_aliases"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    alias: Mapped[str] = mapped_column(String(160), unique=True, index=True)
+    subject_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("canonical_subjects.id", ondelete="CASCADE"), nullable=True
+    )
+    topic_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("canonical_topics.id", ondelete="CASCADE"), nullable=True
+    )
+
+
+class ExamTopicMap(Base):
+    """One exam chapter pointed at one canonical topic. Same display name is not a map."""
+
+    __tablename__ = "exam_topic_maps"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    exam_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("exams.id", ondelete="CASCADE"), index=True)
+    topic_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), unique=True, index=True)
+    canonical_topic_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("canonical_topics.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
+class QuestionSubtopic(Base):
+    __tablename__ = "question_subtopics"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    question_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), index=True)
+    subtopic_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("canonical_subtopics.id", ondelete="CASCADE"), index=True)
+    __table_args__ = (UniqueConstraint("question_id", "subtopic_id", name="uq_question_subtopic"),)
+
+
+class QuestionExamEligibility(Base):
+    __tablename__ = "question_exam_eligibility"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    question_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), index=True)
+    exam_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("exams.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="suitable")
+    difficulty_band: Mapped[str] = mapped_column(String(16), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    __table_args__ = (UniqueConstraint("question_id", "exam_id", name="uq_question_exam_eligibility"),)
+
+
+class QuestionVerification(Base):
+    """One assessment run. Independent and source checks stay not_run until a real check happens."""
+
+    __tablename__ = "question_verifications"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    question_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("questions.id", ondelete="CASCADE"), index=True)
+    structural_status: Mapped[str] = mapped_column(String(24), default="not_run")
+    deterministic_status: Mapped[str] = mapped_column(String(24), default="not_run")
+    independent_status: Mapped[str] = mapped_column(String(24), default="not_run")
+    independent_detail: Mapped[str] = mapped_column(Text, default="")
+    source_status: Mapped[str] = mapped_column(String(24), default="not_run")
+    source_detail: Mapped[str] = mapped_column(Text, default="")
+    code_execution_status: Mapped[str] = mapped_column(String(24), default="not_applicable")
+    code_detail: Mapped[str] = mapped_column(Text, default="")
+    fatal: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True)
+
+
+class RecruitmentSource(Base):
+    __tablename__ = "recruitment_sources"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    category: Mapped[str] = mapped_column(String(32), default="other", index=True)
+    homepage_url: Mapped[str] = mapped_column(Text, default="")
+    feed_url: Mapped[str] = mapped_column(Text, default="")
+    kind: Mapped[str] = mapped_column(String(16), default="manual")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    failure_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
+class RecruitmentNotice(Base):
+    __tablename__ = "recruitment_notices"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("recruitment_sources.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(400))
+    organization: Mapped[str] = mapped_column(String(160), default="")
+    advertisement_number: Mapped[str] = mapped_column(String(80), default="")
+    application_url: Mapped[str] = mapped_column(Text, default="")
+    pdf_url: Mapped[str] = mapped_column(Text, default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    content_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
+    status: Mapped[str] = mapped_column(String(32), default="needs_review", index=True)
+    missing_fields: Mapped[list] = mapped_column(JSON, default=list)
+    discovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (UniqueConstraint("source_id", "application_url", name="uq_notice_source_url"),)
+
+
+class RecruitmentPost(Base):
+    __tablename__ = "recruitment_posts"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    notice_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("recruitment_notices.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(240))
+    vacancies: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    qualification_text: Mapped[str] = mapped_column(Text, default="")
+    degree: Mapped[str] = mapped_column(String(120), default="")
+    specialization: Mapped[str] = mapped_column(String(120), default="")
+    min_marks: Mapped[float | None] = mapped_column(nullable=True)
+    marks_scale: Mapped[str] = mapped_column(String(32), default="")
+    min_age: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_age: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    age_cutoff: Mapped[date | None] = mapped_column(Date, nullable=True)
+    age_relaxation_note: Mapped[str] = mapped_column(Text, default="")
+    required_exam: Mapped[str] = mapped_column(String(32), default="")
+    min_exam_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    application_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    application_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    exam_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fee_inr: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class RecruitmentNoticeVersion(Base):
+    __tablename__ = "recruitment_notice_versions"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    notice_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("recruitment_notices.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(400), default="")
+    application_url: Mapped[str] = mapped_column(Text, default="")
+    pdf_url: Mapped[str] = mapped_column(Text, default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
+class EligibilityProfile(Base):
+    __tablename__ = "eligibility_profiles"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True)
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
+    degree: Mapped[str] = mapped_column(String(120), default="")
+    discipline: Mapped[str] = mapped_column(String(120), default="")
+    graduation_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    percentage: Mapped[float | None] = mapped_column(nullable=True)
+    grading_scale: Mapped[str] = mapped_column(String(32), default="")
+    cgpa: Mapped[float | None] = mapped_column(nullable=True)
+    cgpa_scale: Mapped[float | None] = mapped_column(nullable=True)
+    gate_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    gate_paper: Mapped[str] = mapped_column(String(32), default="")
+    gate_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ctet_qualified: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    ctet_paper: Mapped[str] = mapped_column(String(32), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))

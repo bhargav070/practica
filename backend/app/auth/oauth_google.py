@@ -1,7 +1,6 @@
 import urllib.parse
 
 import httpx
-
 from fastapi import HTTPException, status
 
 from app.core.config import settings
@@ -48,7 +47,15 @@ async def google_exchange_and_profile(*, code: str, frontend_redirect_uri: str) 
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
     if token_resp.status_code >= 400:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Google token exchange failed.")
+        try:
+            err_body = token_resp.json()
+            hint = err_body.get("error_description") or err_body.get("error") or "Google token exchange failed."
+        except Exception:
+            hint = "Google token exchange failed."
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"{hint} Ensure redirect URI in Google Cloud matches exactly: {frontend_redirect_uri}",
+        )
     tokens = token_resp.json()
     access_token = tokens.get("access_token")
     if not access_token:

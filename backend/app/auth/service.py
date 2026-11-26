@@ -13,9 +13,11 @@ from app.shared.models import Payment, RefreshToken, Subscription, User
 
 
 def signup(db: Session, payload: SignupRequest):
-    """Free-tier signup after email OTP verification."""
+    """Guest signup (email + password). OTP is only required for paid checkout, not free tier."""
     email = payload.email.lower().strip()
-    require_verified_email_token(payload.email_verification_token, email)
+    token = (payload.email_verification_token or "").strip()
+    if token:
+        require_verified_email_token(token, email)
 
     existing = db.query(User).filter(User.email == email).first()
     if existing:
@@ -155,6 +157,30 @@ def ensure_demo_account(db: Session) -> None:
         user.premium_all_exams = True
         if not user.password_hash:
             user.password_hash = hash_password(settings.demo_account_password)
+        db.add(user)
+    db.commit()
+
+
+def ensure_test_full_access_account(db: Session) -> None:
+    """Local QA account (non-production only)."""
+    if settings.is_production:
+        return
+    email = (settings.test_full_access_email or "t@gmail.com").lower().strip()
+    password = settings.test_full_access_password or "123456789"
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        user = User(
+            email=email,
+            full_name="Test Full Access",
+            password_hash=hash_password(password),
+            premium_all_exams=True,
+            is_active=True,
+        )
+        db.add(user)
+    else:
+        user.premium_all_exams = True
+        user.password_hash = hash_password(password)
+        user.is_active = True
         db.add(user)
     db.commit()
 

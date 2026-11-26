@@ -17,12 +17,24 @@ from typing import Callable
 from data.exams.gk.content import build_all_questions as build_all_gk_questions
 from data.exams.ssc_cgl.questions import build_all_ssc_questions
 from data.exams.upsc.questions import build_all_questions, build_batch2_questions
+from data.exams.banking_ssc_rail import all_codes as banking_codes
+from data.exams.banking_ssc_rail import build_questions as banking_questions
+from data.exams.gate import build_questions as build_gate_questions
+from data.exams.stem import build_jee_questions, build_neet_questions
+from data.exams.teaching import build_ctet_questions, build_reet_questions
 
 EXAM_QUESTION_LOADERS: dict[str, Callable[[], list[dict]]] = {
     "upsc": build_all_questions,
     "ssc_cgl": build_all_ssc_questions,
     "gk": build_all_gk_questions,
+    "ctet": build_ctet_questions,
+    "reet": build_reet_questions,
+    "gate": build_gate_questions,
+    "jee": build_jee_questions,
+    "neet": build_neet_questions,
 }
+for _code in banking_codes():
+    EXAM_QUESTION_LOADERS[_code] = (lambda c=_code: banking_questions(c))
 
 
 def get_exam_questions(exam_code: str) -> list[dict]:

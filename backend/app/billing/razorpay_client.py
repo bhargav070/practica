@@ -57,7 +57,7 @@ def create_order(*, amount_paise: int, receipt: str, notes: dict[str, str] | Non
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Razorpay order create failed: {exc}",
+            detail="Payment provider unavailable.",
         ) from exc
 
     try:
@@ -73,7 +73,7 @@ def create_order(*, amount_paise: int, receipt: str, notes: dict[str, str] | Non
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Razorpay order create failed: {exc}",
+            detail="Payment provider unavailable.",
         ) from exc
 
 
@@ -109,12 +109,12 @@ def fetch_payment(payment_id: str) -> dict[str, Any]:
     except ImportError:
         pass
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=f"Razorpay payment fetch failed: {exc}") from exc
+        raise HTTPException(status_code=502, detail="Payment provider unavailable.") from exc
 
     with httpx.Client(timeout=20.0) as client:
         resp = client.get(f"https://api.razorpay.com/v1/payments/{payment_id}", auth=_basic_auth())
     if resp.status_code >= 400:
-        raise HTTPException(status_code=502, detail=resp.text)
+        raise HTTPException(status_code=502, detail="Payment provider unavailable.")
     return resp.json()
 
 

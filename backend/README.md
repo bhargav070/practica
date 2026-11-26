@@ -14,23 +14,27 @@
 Ensure Postgres is running and dependencies are installed in the backend venv, then run:
 
 **Windows (PowerShell):**
+
 ```powershell
 .\venv\Scripts\Activate.ps1
 python scripts/seed.py
 ```
 
 Or without activating:
+
 ```powershell
 .\venv\Scripts\python.exe scripts\seed.py
 ```
 
 **macOS / Linux:**
+
 ```bash
 source .venv/bin/activate   # or: source venv/bin/activate
 python scripts/seed.py
 ```
 
 **Docker (against compose Postgres):**
+
 ```bash
 docker compose exec backend python scripts/seed.py
 ```
@@ -92,17 +96,42 @@ Catalogue, questions, and notes live under `scripts/data/exams/ssc_cgl/` and do 
 ```
 
 Docker:
+
 ```bash
 docker compose exec backend python scripts/seed_ssc_cgl.py
 docker compose exec backend python scripts/seed_ssc_cgl.py --wipe
 ```
 
 Structure:
+
 - Catalogue: `seed_ssc_cgl_data.py` (exam code `ssc_cgl`)
 - Questions: `scripts/data/exams/ssc_cgl/questions/` (`paper1`, `paper1_extra`, `paper2`, `paper2_extra`)
 - Notes: `scripts/data/exams/ssc_cgl/notes/` (all Paper 1 & Paper 2 chapters)
 
 Subject names must match `SUBJECT_TOPICS` in `seed_ssc_cgl_data.py` exactly.
+
+### Additional exam packs (IBPS, CTET, CHSL, GD, NTPC, GATE, JEE, NEET, REET)
+
+Syllabus catalogues, **medium-size** banks (~36–42 MCQs per chapter via curated facts remixed into exam patterns), and **chapter notes** for every topic.
+
+Difficulty is tuned per paper (GD/CHSL class 10–12; IBPS Clerk medium; IBPS PO harder banking/DI; GATE/JEE/NEET undergraduate or NCERT-advanced; CTET/REET pedagogy).
+
+```powershell
+.\venv\Scripts\python.exe scripts\seed_exam_pack.py
+.\venv\Scripts\python.exe scripts\seed_exam_pack.py --exam jee
+.\venv\Scripts\python.exe scripts\seed_exam_pack.py --wipe
+```
+
+Docker:
+
+```bash
+docker compose exec backend python scripts/seed_exam_pack.py
+docker compose exec backend python scripts/seed_exam_pack.py --exam ibps_po
+```
+
+Exam codes: `ibps_clerk`, `ibps_po`, `ctet`, `ssc_chsl`, `ssc_gd`, `rrb_ntpc`, `gate`, `jee`, `neet`, `reet`.
+
+Content lives under `scripts/data/exams/` (`banking_ssc_rail.py`, `teaching/`, `gate/`, `stem/`, plus shared `common/aptitude/`). These seeds do **not** wipe UPSC, SSC CGL, or GK.
 
 ### Shared GK hub + Current Affairs desk
 
@@ -157,7 +186,7 @@ Practice tests already pick a **random** sample from active questions in the DB 
    - `which_statements(...)` — “1 and 2 only” style  
    - `how_many_statements(...)` — “How many are correct?”  
    - `match_list(...)` — Match List-I / List-II  
-   - `assertion_reason(...)` — Assertion–Reason  
+   - `assertion_reason(...)` — Assertion–Reason
 3. Each question dict must include: `subject`, `topic` (exact catalogue names), `difficulty` (`easy`|`medium`|`hard`), `question_text`, `option_a`–`option_d`, `correct_option` (`A`–`D`), `explanation`. Optional Hindi: `question_text_hi`, `options_hi`, or regenerate via `generate_hi_bank.py`.
 4. Keep difficulty mix and accuracy the same as existing banks (verify explanations against standard UPSC sources: Laxmikanth, NCERT, Spectrum, etc.).
 5. Register the module in `scripts/data/exams/upsc/questions/__init__.py` inside `build_all_questions()` (import + `raw.extend(mod.build())`).
@@ -231,3 +260,32 @@ Without Razorpay keys, the API runs a **mock** provider (no real charge). Checko
 SKUs: `exam_single` (₹500 + exam code) or `exam_all` (₹1000).
 
 Legacy `POST /auth/signup-paid` (raw card/UPI fields) only works with mock provider outside production — prefer the checkout flow above.
+
+## Tests
+
+Uses an isolated Postgres database `practica_test` (created if missing). It never drops `upsc_practice_ai`.
+
+```powershell
+cd backend
+.\venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\venv\Scripts\python.exe -m pytest
+```
+
+Slices:
+
+```powershell
+.\venv\Scripts\python.exe -m pytest tests/unit
+.\venv\Scripts\python.exe -m pytest tests/auth tests/entitlements tests/security
+.\venv\Scripts\python.exe -m pytest tests/exams tests/payments
+.\venv\Scripts\python.exe -m pytest --cov=app --cov-report=term
+```
+
+Load / latency (API must be running; uses the demo account by default):
+
+```powershell
+.\venv\Scripts\python.exe scripts\perf_measure.py --host http://127.0.0.1:8000 --users 10,25,50 --duration 15
+.\venv\Scripts\python.exe -m locust -f locustfile.py --headless -u 10 -r 2 -t 30s --host http://127.0.0.1:8000
+```
+
+Audit report: `docs/engineering/PRACTICA_ENGINEERING_AUDIT.md`
+

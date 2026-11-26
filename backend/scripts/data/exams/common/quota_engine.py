@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
+from app.content_pipeline.editorial import is_placeholder_text, stable_rotation
 from data.exams.upsc.questions.patterns import (
     assertion_reason,
     direct,
@@ -60,13 +61,91 @@ def _pyq_expl(card: dict[str, Any], base: str) -> str:
 
 def _rotate(correct: str, wrongs: list[str], salt: str) -> tuple[tuple[str, str, str, str], str]:
     opts = [correct, wrongs[0], wrongs[1], wrongs[2]]
-    rot = abs(hash(salt)) % 4
+    rot = stable_rotation(salt)
     opts = opts[rot:] + opts[:rot]
     return tuple(opts), "ABCD"[opts.index(correct)]  # type: ignore[return-value]
 
 
-def expand_card(card: dict[str, Any], siblings: list[dict[str, Any]], *, idx: int) -> list[dict[str, Any]]:
-    """Produce several unique stems from one fact card."""
+def _clean_wrongs(correct: str, wrongs: list[str]) -> list[str]:
+    out: list[str] = []
+    seen = {correct.strip().lower()}
+    for raw in wrongs:
+        text = str(raw).strip()
+        key = text.lower()
+        if not text or key in seen or is_placeholder_text(text):
+            continue
+        seen.add(key)
+        out.append(text)
+    return out
+
+
+def _expand_strict(card: dict[str, Any]) -> list[dict[str, Any]]:
+    """One defensible direct item, plus a statement set only when every line is sourced."""
+    correct = str(card.get("correct") or "").strip()
+    wrongs = _clean_wrongs(correct, list(card.get("wrongs") or []))
+    prompt = str(card.get("prompt") or "").strip()
+    if len(wrongs) < 3 or not prompt or is_placeholder_text(prompt):
+        return []
+    if len(correct) >= 8 and correct.lower() in prompt.lower():
+        return []
+    topic = card["topic"]
+    subject = card["subject"]
+    diff = card.get("difficulty") or "medium"
+    year = card.get("year") or None
+    expl = _pyq_expl(card, card["explanation"])
+    opts, letter = _rotate(correct, wrongs[:3], prompt + "strict")
+    row = direct(subject, topic, diff, prompt, opts, letter, expl, year=year)
+    row["tags"] = list(row.get("tags") or []) + _tags_for(card, remix="strict-direct")
+    if year:
+        row["pattern"] = "pyq"
+        row["year"] = year
+    out = [row]
+
+    related = [str(s).strip() for s in (card.get("related") or []) if str(s).strip() and not is_placeholder_text(str(s))]
+    false_rel = [
+        str(s).strip() for s in (card.get("false_related") or []) if str(s).strip() and not is_placeholder_text(str(s))
+    ]
+    if len(related) >= 2 and false_rel and len({related[0].lower(), related[1].lower(), false_rel[0].lower()}) == 3:
+        out.append(
+            _tag_row(
+                card,
+                which_statements(
+                    subject,
+                    topic,
+                    "medium",
+                    f"Consider the following statements about {topic}:",
+                    [related[0], related[1], false_rel[0]],
+                    [0, 1],
+                    f"Statements 1 and 2 are recorded as true; statement 3 is recorded as false. {expl}",
+                    year=year,
+                ),
+                "strict-which",
+            )
+        )
+    return out
+
+
+def _tag_row(card: dict[str, Any], row: dict[str, Any], remix: str) -> dict[str, Any]:
+    row["tags"] = list(row.get("tags") or []) + _tags_for(card, remix=remix)
+    year = card.get("year") or 0
+    if year:
+        row["pattern"] = "pyq"
+        row["year"] = year
+        if "pyq" not in row["tags"]:
+            row["tags"].append("pyq")
+    return row
+
+
+def expand_card(
+    card: dict[str, Any],
+    siblings: list[dict[str, Any]],
+    *,
+    idx: int,
+    strict: bool = False,
+) -> list[dict[str, Any]]:
+    """Produce stems from one fact card. strict=True refuses template padding."""
+    if strict:
+        return _expand_strict(card)
     out: list[dict[str, Any]] = []
     fact = card["fact"].rstrip(".")
     correct = card["correct"]
@@ -210,6 +289,10 @@ def fill_topics(
     catalogue: dict[str, list[str]],
     *,
     target: int = TARGET,
+    allow_synthetic_padding: bool = True,
+    allow_card_padding: bool = True,
+    strict_remix: bool = False,
+    max_card_pad_rounds: int | None = None,
 ) -> list[dict[str, Any]]:
     """Expand cards and pad with further remixes until each catalogue topic hits target."""
     by_key: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -230,7 +313,7 @@ def fill_topics(
 
         expanded: list[dict[str, Any]] = []
         for i, card in enumerate(topic_cards):
-            expanded.extend(expand_card(card, topic_cards, idx=i))
+            expanded.extend(expand_card(card, topic_cards, idx=i, strict=strict_remix))
 
         # Deduplicate by question_text within topic
         seen: set[str] = set()
@@ -242,9 +325,10 @@ def fill_topics(
             seen.add(text)
             unique.append(row)
 
-        # Pad by re-twisting cards with variant stems until target
+        # Pad by re-twisting cards with variant stems until target (optional)
         pad_i = 0
-        while len(unique) < target and topic_cards:
+        pad_limit = max_card_pad_rounds if max_card_pad_rounds is not None else target * 8
+        while allow_card_padding and len(unique) < target and topic_cards:
             card = topic_cards[pad_i % len(topic_cards)]
             pad_i += 1
             variant_n = pad_i
@@ -275,12 +359,12 @@ def fill_topics(
                 row["pattern"] = "pyq"
             seen.add(stem)
             unique.append(row)
-            if pad_i > target * 8:
+            if pad_i > pad_limit:
                 break
 
-        # If still short (no cards), synthesize syllabus-awareness drills
+        # If still short (no cards), synthesize syllabus-awareness drills (legacy — disabled in quality mode)
         synth_i = 0
-        while len(unique) < target:
+        while allow_synthetic_padding and len(unique) < target:
             synth_i += 1
             stem = (
                 f"Syllabus drill {synth_i}: '{topic}' under {subject} — "

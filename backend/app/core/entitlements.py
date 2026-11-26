@@ -101,13 +101,31 @@ def user_can_access_exam(db: Session, user: User, exam_id: uuid.UUID) -> bool:
 
 def exam_access_level(db: Session, user: User | None, exam: Exam) -> str:
     """full | free | locked — used by exams listing for locked cards."""
+    return access_levels(db, user, [exam]).get(exam.code, "locked")
+
+
+def access_levels(db: Session, user: User | None, exams: list[Exam]) -> dict[str, str]:
+    """One entitlement lookup for a whole catalogue, instead of a query per course."""
     if user is None:
-        return "locked"
-    if user_has_full_exam_access(db, user, exam.id):
-        return "full"
-    if exam.code.lower() in _free_tier_exam_codes():
-        return "free"
-    return "locked"
+        return {exam.code: "locked" for exam in exams}
+    free = set(_free_tier_exam_codes())
+    if settings.dev_bypass_entitlements or user.premium_all_exams:
+        owned: set[uuid.UUID] | None = None
+    else:
+        owned = {
+            row[0]
+            for row in db.query(UserExamEntitlement.exam_id).filter(UserExamEntitlement.user_id == user.id).all()
+        }
+    levels: dict[str, str] = {}
+    for exam in exams:
+        code = (exam.code or "").lower()
+        if owned is None or exam.id in owned or _is_shared_full_access(code):
+            levels[exam.code] = "full"
+        elif code in free:
+            levels[exam.code] = "free"
+        else:
+            levels[exam.code] = "locked"
+    return levels
 
 
 def require_exam_uuid_for_code(db: Session, exam_code: str) -> uuid.UUID:
@@ -129,6 +147,20 @@ def user_entitled_exam_codes(db: Session, user: User) -> list[str]:
         .all()
     )
     return [c[0] for c in codes]
+
+
+def user_on_shared_guest_pool(db: Session, user: User, exam_id: uuid.UUID | None = None) -> bool:
+    """
+    Free guests share the same subject/chapter gates and deterministic question draws.
+    Paid, premium, and per-exam purchasers get personalised pools.
+    """
+    if settings.dev_bypass_entitlements or user.premium_all_exams:
+        return False
+    if user_has_paid_plan(db, user):
+        return False
+    if exam_id is not None and user_has_full_exam_access(db, user, exam_id):
+        return False
+    return True
 
 
 def user_has_paid_plan(db: Session, user: User) -> bool:

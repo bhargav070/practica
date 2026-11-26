@@ -4,12 +4,15 @@ from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.catalog.canonical import include_shared
+from app.catalog.service import assert_sessions_open, pin_versions, pool_criteria
 from app.core.entitlements import (
     assert_mock_allowed,
     chapter_unlocked_for_index,
     subject_unlocked_for_index,
     user_can_access_exam,
     user_has_full_exam_access,
+    user_on_shared_guest_pool,
 )
 from app.core.exam_patterns import get_mock_template, practice_time_limit_sec
 from app.modules.subjects.service import list_subjects
@@ -17,7 +20,20 @@ from app.modules.topics.service import list_topics_by_subject
 from app.shared.models import AttemptAnswer, Exam, Question, Subject, Test, TestAttempt, Topic, User
 
 
-def _select_questions(db: Session, user: User, query, num_questions: int) -> list[Question]:
+def _select_questions(
+    db: Session,
+    user: User,
+    query,
+    num_questions: int,
+    *,
+    exam_id: UUID | None = None,
+) -> list[Question]:
+    if exam_id and user_on_shared_guest_pool(db, user, exam_id):
+        selected = query.order_by(Question.id).limit(num_questions).all()
+        if len(selected) < num_questions:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Not enough questions for selected filters")
+        return selected
+
     seen_subquery = (
         db.query(AttemptAnswer.question_id)
         .join(TestAttempt, AttemptAnswer.attempt_id == TestAttempt.id)
@@ -72,6 +88,7 @@ def generate_test(db: Session, user: User, subject_id: str, topic_ids: list[str]
 
     exam = db.query(Exam).filter(Exam.id == subject_row.exam_id).first()
     exam_code = exam.code if exam else "upsc"
+    assert_sessions_open(db, exam)
 
     subjects_ordered = list_subjects(db, exam_code=exam_code)
     subject_index = next((i for i, s in enumerate(subjects_ordered) if s.id == subject_uuid), 999)
@@ -92,22 +109,26 @@ def generate_test(db: Session, user: User, subject_id: str, topic_ids: list[str]
                     detail="Upgrade your plan to unlock this chapter.",
                 )
 
-    query = db.query(Question).filter(Question.subject_id == subject_uuid, Question.is_active.is_(True))
+    query = db.query(Question).filter(Question.subject_id == subject_uuid, *pool_criteria())
     if normalized_topic_ids:
-        query = query.filter(Question.topic_id.in_([UUID(topic_id) for topic_id in normalized_topic_ids]))
+        scope_ids = [UUID(topic_id) for topic_id in normalized_topic_ids]
+        query = query.filter(Question.topic_id.in_(scope_ids))
     elif not user_has_full_exam_access(db, user, subject_row.exam_id):
         topics_ordered = list_topics_by_subject(db, subject_id=subject_id)
-        unlocked_ids = [
+        scope_ids = [
             t.id for i, t in enumerate(topics_ordered) if chapter_unlocked_for_index(db, user, subject_row.exam_id, i)
         ]
-        if not unlocked_ids:
+        if not scope_ids:
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail="Upgrade your plan to unlock chapters for practice.",
             )
-        query = query.filter(Question.topic_id.in_(unlocked_ids))
+        query = query.filter(Question.topic_id.in_(scope_ids))
+    else:
+        scope_ids = [row.id for row in db.query(Topic.id).filter(Topic.subject_id == subject_uuid).all()]
+    query = include_shared(db, query, exam_id=subject_row.exam_id, topic_ids=scope_ids)
 
-    selected_questions = _select_questions(db, user, query, num_questions)
+    selected_questions = _select_questions(db, user, query, num_questions, exam_id=subject_row.exam_id)
 
     generated_test = Test(
         user_id=user.id,
@@ -115,6 +136,7 @@ def generate_test(db: Session, user: User, subject_id: str, topic_ids: list[str]
         topic_id=UUID(normalized_topic_ids[0]) if len(normalized_topic_ids) == 1 else None,
         topic_ids=normalized_topic_ids,
         question_ids=[str(question.id) for question in selected_questions],
+        question_version_ids=pin_versions(db, selected_questions),
         time_limit_sec=practice_time_limit_sec(exam_code, num_questions),
         test_kind="practice",
     )
@@ -132,6 +154,7 @@ def generate_mock_test(db: Session, user: User, exam_code: str, mock_id: str):
     exam = db.query(Exam).filter(Exam.code == exam_code).first()
     if not exam:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam not found")
+    assert_sessions_open(db, exam)
     if not user_can_access_exam(db, user, exam.id):
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
@@ -144,8 +167,10 @@ def generate_mock_test(db: Session, user: User, exam_code: str, mock_id: str):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No subjects configured for this exam")
 
     anchor_subject_id = subject_ids[0]
-    query = db.query(Question).filter(Question.subject_id.in_(subject_ids), Question.is_active.is_(True))
-    selected_questions = _select_questions(db, user, query, template.num_questions)
+    topic_ids = [row.id for row in db.query(Topic.id).filter(Topic.subject_id.in_(subject_ids)).all()]
+    query = db.query(Question).filter(Question.subject_id.in_(subject_ids), *pool_criteria())
+    query = include_shared(db, query, exam_id=exam.id, topic_ids=topic_ids)
+    selected_questions = _select_questions(db, user, query, template.num_questions, exam_id=exam.id)
 
     generated_test = Test(
         user_id=user.id,
@@ -153,6 +178,7 @@ def generate_mock_test(db: Session, user: User, exam_code: str, mock_id: str):
         topic_id=None,
         topic_ids=[],
         question_ids=[str(question.id) for question in selected_questions],
+        question_version_ids=pin_versions(db, selected_questions),
         time_limit_sec=template.time_limit_sec,
         test_kind="mock",
         mock_template_id=template.id,

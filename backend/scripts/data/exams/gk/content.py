@@ -235,8 +235,32 @@ def _shuffle_options(
     return opts, hi_opts, correct_letter
 
 
-def _expand_fact(subject: str, topic: str, fact: Fact, idx: int) -> list[dict]:
+def _expand_fact(subject: str, topic: str, fact: Fact, idx: int, *, quality: bool = False) -> list[dict]:
     focus, correct, w1, w2, w3, expl, hi_f, hi_c, hi_w1, hi_w2, hi_w3, hi_e = fact
+    if quality:
+        opts, hi_opts, letter = _shuffle_options(correct, w1, w2, w3, hi_c, hi_w1, hi_w2, hi_w3, idx)
+        return [
+            {
+                "subject": subject,
+                "topic": topic,
+                "difficulty": "medium",
+                "question_text": focus,
+                "option_a": opts[0],
+                "option_b": opts[1],
+                "option_c": opts[2],
+                "option_d": opts[3],
+                "correct_option": letter,
+                "explanation": expl,
+                "question_text_hi": hi_f,
+                "option_a_hi": hi_opts[0],
+                "option_b_hi": hi_opts[1],
+                "option_c_hi": hi_opts[2],
+                "option_d_hi": hi_opts[3],
+                "explanation_hi": hi_e,
+                "pattern": "practice",
+                "tags": ["gk", "quality", subject.split()[0].lower()],
+            }
+        ]
     rows: list[dict] = []
     patterns = [
         (f"Which of the following is correct about {topic}?", hi_f),
@@ -276,11 +300,15 @@ def _expand_fact(subject: str, topic: str, fact: Fact, idx: int) -> list[dict]:
     return rows
 
 
-def build_all_questions(*, per_topic_target: int = 45) -> list[dict]:
+def build_all_questions(*, per_topic_target: int = 45, quality_mode: bool = False) -> list[dict]:
     """Build bilingual MCQs for every GK topic (~per_topic_target each)."""
     all_q: list[dict] = []
     for subject, topics in SUBJECT_TOPICS.items():
         for topic in topics:
+            if quality_mode:
+                for i, fact in enumerate(FACTS.get((subject, topic), [])):
+                    all_q.extend(_expand_fact(subject, topic, fact, i, quality=True))
+                continue
             facts = _topic_seed_facts(subject, topic)
             # Ensure enough facts to expand
             while len(facts) < 12:
